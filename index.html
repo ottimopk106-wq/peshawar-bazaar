@@ -1,0 +1,194 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peshawar Bazaar | Buy & Sell</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f4f6f8;color:#20252b}
+header{background:#123c32;color:white;padding:22px;text-align:center}
+header h1{margin:0;font-size:27px}
+header p{margin:8px 0 0}
+main{max-width:950px;margin:25px auto;padding:0 15px}
+.card{background:white;padding:20px;border-radius:12px;margin-bottom:18px;box-shadow:0 2px 12px #0000000d}
+input,textarea,button{width:100%;padding:12px;margin:7px 0;border:1px solid #ddd;border-radius:7px;font-size:15px}
+button{background:#176b50;color:white;border:0;font-weight:bold;cursor:pointer}
+button.secondary{background:#555}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:15px}
+.item{background:white;border-radius:10px;overflow:hidden;box-shadow:0 2px 10px #0001}
+.item img{width:100%;height:170px;object-fit:cover;background:#eee}
+.item div{padding:13px}
+.price{font-weight:bold;color:#176b50;font-size:19px}
+.small{color:#777;font-size:13px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+<h1>🛍️ PESHAWAR BAZAAR</h1>
+<p>Buy & Sell Anything — Peshawar to All Pakistan</p>
+</header>
+
+<main>
+<section class="card">
+<h2>Welcome to Peshawar Bazaar</h2>
+<p>Apni cheezen khareedein aur bechein.</p>
+<div id="authArea">
+<h3>Login / Create Account</h3>
+<input id="email" type="email" placeholder="Email address">
+<input id="password" type="password" placeholder="Password">
+<input id="fullname" placeholder="Your full name (for signup)">
+<input id="phone" placeholder="Phone number (for signup)">
+<button onclick="signUp()">Create Account</button>
+<button onclick="signIn()">Login</button>
+</div>
+<div id="userArea" class="hidden">
+<p id="welcome"></p>
+<button class="secondary" onclick="signOut()">Logout</button>
+</div>
+<p id="message"></p>
+</section>
+
+<section class="card hidden" id="postArea">
+<h2>Post Your Advertisement</h2>
+<input id="title" placeholder="Item title">
+<textarea id="description" placeholder="Item details"></textarea>
+<input id="price" type="number" placeholder="Price in PKR">
+<input id="category" placeholder="Category (e.g. Mobile, Cars, Property)">
+<input id="city" placeholder="City">
+<input id="photo" type="file" accept="image/*">
+<button onclick="postListing()">Submit Advertisement</button>
+<p class="small">Your advertisement will appear after admin approval.</p>
+</section>
+
+<section class="card">
+<h2>Explore Advertisements</h2>
+<input id="search" placeholder="Search items or city..." oninput="filterListings()">
+<div id="listings" class="grid">Loading advertisements...</div>
+</section>
+</main>
+
+<script>
+const SUPABASE_URL = "https://iahizgjiprthbgdybxmp.supabase.co";
+const SUPABASE_KEY = "sb_publishable_RX6yKoEFPtHQUCIIEqaurg_SgI6s4mt";
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let currentUser = null;
+let allListings = [];
+
+function msg(t){document.getElementById("message").textContent=t;}
+
+async function signUp(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ const full_name=document.getElementById("fullname").value.trim();
+ const phone=document.getElementById("phone").value.trim();
+ if(!email||!password||!full_name){msg("Email, password and name are required.");return;}
+ const {data,error}=await db.auth.signUp({
+  email,password,
+  options:{data:{full_name,phone}}
+ });
+ if(error){msg(error.message);return;}
+ msg("Account request submitted. Check your email if verification is required.");
+ if(data.session) await refreshUser();
+}
+
+async function signIn(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ const {error}=await db.auth.signInWithPassword({email,password});
+ if(error){msg(error.message);return;}
+ await refreshUser();
+ msg("Login successful!");
+}
+
+async function signOut(){
+ await db.auth.signOut();
+ await refreshUser();
+ msg("You have logged out.");
+}
+
+async function refreshUser(){
+ const {data}=await db.auth.getUser();
+ currentUser=data.user;
+ document.getElementById("authArea").classList.toggle("hidden",!!currentUser);
+ document.getElementById("userArea").classList.toggle("hidden",!currentUser);
+ document.getElementById("postArea").classList.toggle("hidden",!currentUser);
+ document.getElementById("welcome").textContent=currentUser?"Logged in: "+currentUser.email:"";
+}
+
+async function postListing(){
+ if(!currentUser){msg("Please login first.");return;}
+ const title=document.getElementById("title").value.trim();
+ const description=document.getElementById("description").value.trim();
+ const price=Number(document.getElementById("price").value);
+ const category=document.getElementById("category").value.trim();
+ const city=document.getElementById("city").value.trim();
+ const file=document.getElementById("photo").files[0];
+ if(!title||!description||!price||!category||!city){msg("Please complete all listing fields.");return;}
+
+ let image_urls=[];
+ if(file){
+  const ext=file.name.split(".").pop().toLowerCase();
+  const path=currentUser.id+"/"+Date.now()+"."+ext;
+  const {error:uploadError}=await db.storage.from("listing-images").upload(path,file);
+  if(uploadError){msg("Photo upload error: "+uploadError.message);return;}
+  const {data:urlData}=db.storage.from("listing-images").getPublicUrl(path);
+  image_urls=[urlData.publicUrl];
+ }
+
+ const {error}=await db.from("listings").insert({
+  user_id:currentUser.id,title,description,price,category,city,image_urls,status:"pending"
+ });
+ if(error){msg("Listing error: "+error.message);return;}
+ msg("Advertisement submitted for admin approval.");
+ ["title","description","price","category","city","photo"].forEach(id=>document.getElementById(id).value="");
+ await loadListings();
+}
+
+async function loadListings(){
+ const {data,error}=await db.from("listings")
+  .select("*").order("created_at",{ascending:false});
+ const area=document.getElementById("listings");
+ if(error){area.textContent="Could not load advertisements: "+error.message;return;}
+ allListings=data||[];
+ filterListings();
+}
+
+function filterListings(){
+ const q=document.getElementById("search").value.toLowerCase();
+ const area=document.getElementById("listings");
+ const results=allListings.filter(x=>
+  (x.title+" "+x.category+" "+x.city).toLowerCase().includes(q)
+ );
+ if(!results.length){area.innerHTML="<p>No advertisements found.</p>";return;}
+ area.innerHTML=results.map(x=>{
+  const img=x.image_urls&&x.image_urls.length?x.image_urls[0]:"";
+  return `<article class="item">
+   ${img?`<img src="${img}" alt="Item photo">`:""}
+   <div>
+    <h3>${escapeHTML(x.title)}</h3>
+    <p class="price">PKR ${Number(x.price).toLocaleString()}</p>
+    <p>${escapeHTML(x.description||"")}</p>
+    <p class="small">${escapeHTML(x.category||"")} · ${escapeHTML(x.city||"")}</p>
+    ${x.status==="pending"?"<p class='small'>Awaiting admin approval</p>":""}
+   </div>
+  </article>`;
+ }).join("");
+}
+
+function escapeHTML(s){
+ return String(s).replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+db.auth.onAuthStateChange(()=>refreshUser());
+refreshUser();
+loadListings();
+</script>
+</body>
+</html>
